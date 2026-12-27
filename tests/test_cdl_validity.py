@@ -77,3 +77,9 @@ def test_invalid_amf_look_is_reported_not_dropped(write):
     assert len(extract_cdl_from_amf(write(f"<amf>{good}<lookTransform/></amf>"))) == 1
     with pytest.raises(ValueError):
         extract_cdl_from_amf(write(f"<amf>{good}{good.replace('1.1', '-1.1')}</amf>"))
+
+
+@pytest.mark.parametrize("sat", [SAT, SAT.replace("SatNode", "SATNode"), SAT.replace("SatNode", "ASC_SAT")])
+def test_amf_look_with_only_saturation_is_read(write, sat):
+    looks = extract_cdl_from_amf(write(f"<amf><lookTransform applied='false'>{sat}</lookTransform></amf>"))
+    assert [(c["slope"], c["saturation"], c["applied"]) for c in looks] == [((1, 1, 1), 0.8, False)]
