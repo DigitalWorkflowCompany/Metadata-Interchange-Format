@@ -113,15 +113,14 @@ def parse_cdl(path: Path) -> dict:
 
 
 def extract_cdl_from_amf(path: Path) -> list[dict]:
-    """Return every <lookTransform> in an AMF that contains a SOPNode, with its
-    'applied' flag and description. Raises ValueError if one of them is invalid."""
+    """Return every <lookTransform> in an AMF that carries a CDL (SOP, saturation or
+    both), with its 'applied' flag and description. Raises ValueError if one of them is invalid."""
     root = ET.parse(path).getroot()
     out = []
     for e in root.iter():
         if _strip_ns(e.tag) != "lookTransform":
             continue
-        sop = _find_any(e, *SOP_NAMES)
-        if sop is None:
+        if _find_any(e, *SOP_NAMES, *SAT_NAMES) is None:
             continue
         applied_attr = e.attrib.get("applied", "true").lower()
         desc_el = _find(e, "description")
