@@ -1033,7 +1033,7 @@ def validate_cdl_consistency(doc, base_dir) -> dict:
         try:
             cdl_vals = parse_cdl(cdl_path)
         except Exception as e:
-            lines.append(f"Stage 9 — cdl {cdl_path.name}: WARN parse error: {e}"); warns += 1; continue
+            lines.append(f"Stage 9 — cdl {cdl_path.name}: WARN not compared: {e}"); warns += 1; continue
 
         for amf_art in amf_arts:
             amf_path = _safe_path(base_dir, amf_art.get("path", ""))
