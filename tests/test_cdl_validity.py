@@ -62,6 +62,11 @@ def test_every_correction_in_a_collection_is_read(write):
         parse_cdl(path)   # must not pick one silently
 
 
+def test_schema_alternative_names_are_read(write):
+    c = parse_cdl(write(cc((SOP + SAT).replace("SOPNode", "ASC_SOP").replace("SatNode", "ASC_SAT"))))
+    assert c["slope"] == (1.1, 0.95, 1.02) and c["saturation"] == 0.8
+
+
 def test_no_correction_is_rejected(write):
     with pytest.raises(ValueError, match="no ColorCorrection"):
         parse_cdls(write("<ColorDecisionList/>"))

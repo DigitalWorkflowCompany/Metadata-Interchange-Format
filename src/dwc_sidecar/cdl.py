@@ -19,6 +19,12 @@ except ImportError:
     import xml.etree.ElementTree as ET
 
 
+# ASC_SOP and ASC_SAT are the v1.01 schema's alternative names. SATNode is not in the
+# schema, but some tools write it.
+SOP_NAMES = ("SOPNode", "ASC_SOP")
+SAT_NAMES = ("SatNode", "SATNode", "ASC_SAT")
+
+
 def _strip_ns(tag: str) -> str:
     return tag.split("}", 1)[-1] if "}" in tag else tag
 
@@ -51,8 +57,8 @@ def _extract_sop_sat(node) -> dict:
     An absent node means identity for that part, but not both. A node that is
     present must be complete. Raises ValueError for anything else.
     """
-    sop = _find_any(node, "SOPNode")
-    sat = _find_any(node, "SATNode", "SatNode")
+    sop = _find_any(node, *SOP_NAMES)
+    sat = _find_any(node, *SAT_NAMES)
     if sop is None and sat is None:
         raise ValueError("no SOPNode or SatNode found")
     def _t(leaf): return leaf.text if leaf is not None and leaf.text else ""
@@ -114,7 +120,7 @@ def extract_cdl_from_amf(path: Path) -> list[dict]:
     for e in root.iter():
         if _strip_ns(e.tag) != "lookTransform":
             continue
-        sop = _find(e, "SOPNode")
+        sop = _find_any(e, *SOP_NAMES)
         if sop is None:
             continue
         applied_attr = e.attrib.get("applied", "true").lower()
