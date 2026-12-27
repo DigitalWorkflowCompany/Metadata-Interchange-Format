@@ -8,6 +8,7 @@ Returns a unified dict:
 extract_cdl_from_amf() returns a list of such dicts (an AMF can carry multiple
 lookTransforms, each with its own SOP/Sat and an 'applied' flag).
 """
+import math
 from pathlib import Path
 # defusedxml (if installed) hardens against entity-expansion / external-entity
 # attacks in attacker-supplied CDL/AMF files. Stdlib ElementTree on CPython
@@ -45,39 +46,69 @@ def _find_any(elem, *names):
 
 
 def _extract_sop_sat(node) -> dict:
+    """SOP and saturation, checked against the ASC CDL v1.01 rules.
+
+    An absent node means identity for that part, but not both. A node that is
+    present must be complete. Raises ValueError for anything else.
+    """
     sop = _find_any(node, "SOPNode")
     sat = _find_any(node, "SATNode", "SatNode")
-    if sop is None:
-        raise ValueError("no SOPNode found")
+    if sop is None and sat is None:
+        raise ValueError("no SOPNode or SatNode found")
     def _t(leaf): return leaf.text if leaf is not None and leaf.text else ""
-    slope  = _triple(_t(_find_any(sop, "Slope",  "slope")))
-    offset = _triple(_t(_find_any(sop, "Offset", "offset")))
-    power  = _triple(_t(_find_any(sop, "Power",  "power")))
-    saturation = 1.0
+    slope, offset, power, saturation = (1.0,) * 3, (0.0,) * 3, (1.0,) * 3, 1.0
+    if sop is not None:
+        slope  = _triple(_t(_find_any(sop, "Slope",  "slope")))
+        offset = _triple(_t(_find_any(sop, "Offset", "offset")))
+        power  = _triple(_t(_find_any(sop, "Power",  "power")))
     if sat is not None:
-        s = _find_any(sat, "Saturation", "saturation")
-        if s is not None and s.text:
-            saturation = float(s.text.strip())
+        text = _t(_find_any(sat, "Saturation", "saturation")).strip()
+        if not text:
+            raise ValueError("saturation node has no Saturation value")
+        saturation = float(text)
+    if not all(map(math.isfinite, (*slope, *offset, *power, saturation))):
+        raise ValueError("CDL values must be finite")
+    if min(slope) < 0 or min(power) <= 0 or saturation < 0:
+        raise ValueError("CDL out of range: slope and saturation must be >= 0, power > 0")
     return {"slope": slope, "offset": offset, "power": power,
             "saturation": saturation}
 
 
+def parse_cdls(path: Path) -> list[dict]:
+    """Every correction in an ASC CDL/CCC/CC file, in document order.
+
+    Raises ValueError if there are none, or if any of them is invalid.
+    """
+    corrections = [e for e in ET.parse(path).getroot().iter()
+                   if _strip_ns(e.tag) == "ColorCorrection"]
+    if not corrections:
+        raise ValueError("no ColorCorrection found")
+    out = []
+    for cc in corrections:
+        desc_el = _find(cc, "Description")
+        out.append({
+            "id":          cc.attrib.get("id"),
+            "description": (desc_el.text.strip() if (desc_el is not None and desc_el.text) else None),
+            **_extract_sop_sat(cc),
+        })
+    return out
+
+
 def parse_cdl(path: Path) -> dict:
-    """Parse a standalone ASC CDL/CCC/CC file."""
-    root = ET.parse(path).getroot()
-    cc_parent = _find(root, "ColorCorrection") or root
-    desc_el   = _find(cc_parent, "Description")
-    result = {
-        "id":          cc_parent.attrib.get("id"),
-        "description": (desc_el.text.strip() if (desc_el is not None and desc_el.text) else None),
-    }
-    result.update(_extract_sop_sat(cc_parent))
-    return result
+    """The correction in a file that holds exactly one.
+
+    Raises ValueError for a collection of several, rather than guessing which
+    one the caller means. Use parse_cdls() for those.
+    """
+    corrections = parse_cdls(path)
+    if len(corrections) != 1:
+        raise ValueError(f"expected one ColorCorrection, found {len(corrections)}")
+    return corrections[0]
 
 
 def extract_cdl_from_amf(path: Path) -> list[dict]:
     """Return every <lookTransform> in an AMF that contains a SOPNode, with its
-    'applied' flag and description."""
+    'applied' flag and description. Raises ValueError if one of them is invalid."""
     root = ET.parse(path).getroot()
     out = []
     for e in root.iter():
@@ -88,15 +119,11 @@ def extract_cdl_from_amf(path: Path) -> list[dict]:
             continue
         applied_attr = e.attrib.get("applied", "true").lower()
         desc_el = _find(e, "description")
-        try:
-            cdl_vals = _extract_sop_sat(e)
-        except ValueError:
-            continue
         out.append({
             "applied":     applied_attr == "true",
             "description": (desc_el.text.strip() if (desc_el is not None and desc_el.text) else None),
             "id":          None,
-            **cdl_vals,
+            **_extract_sop_sat(e),
         })
     return out
 
